@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Simulador: Péndulo Simple — Corregido Final</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script>
+    window.MathJax = {
+      tex: {inlineMath: [['$','$'], ['\\(','\\)']]},
+      svg: {fontCache: 'global'}
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+  <style>
+    :root{--gap:12px;--panel-bg:#fafafa}
+    body{font-family:system-ui,-apple-system,Segoe UI, Roboto, 'Helvetica Neue', Arial;margin:8px;color:#111;background:linear-gradient(#f6f8fb,#ffffff);}
+    .layout{display:grid;grid-template-columns:1fr 420px;gap:var(--gap);align-items:start;width:100%;box-sizing:border-box}
+    .panel{background:var(--panel-bg);border:1px solid #e2e6ef;border-radius:10px;padding:12px;box-shadow:0 6px 18px rgba(40,50,80,0.06);overflow:auto}
+    .controls{display:flex;flex-direction:column;gap:8px}
+    label{font-size:13px}
+    input[type=range]{width:100%}
+    .small{font-size:13px;color:#444}
+    .bars{display:flex;gap:8px;align-items:flex-end;height:72px}
+    .bar{flex:1;border-radius:6px;padding:6px;text-align:center;color:#fff;display:flex;align-items:flex-end;justify-content:center;transition:height 0.12s ease}
+    .bar > div{width:100%}
+    button{padding:8px 10px;border-radius:6px;border:1px solid #888;background:#fff;cursor:pointer}
+    .chart-stack{display:flex;flex-direction:column;gap:12px}
+    .chart-wrap{height:150px}
+    canvas{background:#fff;border-radius:8px;display:block;max-width:100%;height:auto}
+    .eq-panel .equations{max-height:140px;overflow:auto}
+    .eq-panel.collapsed .equations{max-height:28px;overflow:hidden}
+    .meas-wrapper thead th{position:sticky;top:0;background:#fff;z-index:2}
+    .meas-wrapper table{width:100%;border-collapse:collapse}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{border:1px solid #ddd;padding:6px;text-align:center}
+    .equations{font-family:serif;background:#fff;padding:8px;border-radius:6px;border:1px solid #eee;font-size:15px;line-height:1.4}
+    .simulation{display:flex;flex-direction:column;gap:8px}
+    .sim-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+    .center{display:flex;justify-content:center;align-items:center;height:100%}
+    @media (max-width:1000px){.layout{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <!-- Left column: equations above, simulator, measurements below -->
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="panel eq-panel" id="eqPanelTop">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <h4 style="margin:6px 0">Ecuaciones</h4>
+          <div>
+            <button id="toggleEqBtn">Contraer</button>
+          </div>
+        </div>
+        <div class="equations" id="equationsTop">
+          <div>\( \theta''(t) + \gamma\,\theta'(t) + \dfrac{g}{L} \sin\bigl(\theta(t)\bigr) = 0\)</div>
+          <div>\(\text{Posición angular: }\theta(t)\)</div>
+          <div>\(\text{Velocidad angular: }\omega(t)=\dfrac{d\theta}{dt}\)</div>
+          <div>\(\text{Aceleración angular: }\alpha(t)=\dfrac{d^2\theta}{dt^2} = -\dfrac{g}{L}\sin(\theta) - \gamma\,\omega\)</div>
+          <div>\(T_0 = 2\pi\sqrt{\dfrac{L}{g}}\)</div>
+        </div>
+      </div>
+
+      <div class="panel simulation" id="simPanel">
+        <div class="sim-top">
+          <div>
+            <h3 style="margin:0">Simulación — Péndulo Simple</h3>
+            <div class="small">Movimiento, fuerzas, traza y sombras (componentes)</div>
+          </div>
+          <div style="text-align:right">
+            <div class="small">Reloj: <strong id="clock">0.000</strong> s</div>
+            <div class="small">Periodo (est): <strong id="periodVal">—</strong> s</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:12px;align-items:flex-start">
+          <div style="flex:1">
+            <div class="center" style="height:360px;">
+              <canvas id="simCanvas"></canvas>
+            </div>
+            <div style="display:flex;gap:12px;align-items:center;margin-top:6px">
+              <div class="bars" style="flex:1">
+                <div id="potBar" class="bar" style="background:linear-gradient(#6aa3ff,#2b6cff);height:18%"><div><div class="small">Epot<br><span id="EpotVal">0</span></div></div></div>
+                <div id="kinBar" class="bar" style="background:linear-gradient(#7bffb8,#00c772);height:18%"><div><div class="small">Ecin<br><span id="EkinVal">0</span></div></div></div>
+                <div id="dissBar" class="bar" style="background:linear-gradient(#ffb86b,#ff6b3b);height:0%"><div><div class="small">Edis<br><span id="EdissBarVal">0</span></div></div></div>
+              </div>
+              <div style="width:220px;text-align:right">
+                <div class="small">Ángulo: <strong id="thetaDeg">0</strong>°</div>
+                <div class="small">Vel angular: <strong id="omegaVal">0</strong> rad/s</div>
+                <div class="small">Energía total: <strong id="EtotalVal">0</strong> J</div>
+                <div class="small">Energía disipada: <strong id="EdissVal">0</strong> J</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="panel" id="measPanelBelow">
+        <h4 style="margin:6px 0">Mediciones</h4>
+        <div class="meas-wrapper" style="max-height:200px;overflow:auto">
+          <table id="measureTable"><thead><tr><th>t (s)</th><th>θ (rad)</th><th>ω (rad/s)</th><th>Periodo (s)</th><th>E (J)</th><th>E_diss (J)</th></tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right column: controls + charts (unchanged) -->
+    <div class="panel" id="rightPanel">
+      <div class="controls">
+        <label>Ángulo inicial (grados): <span id="angleVal">30</span>°</label>
+        <input id="angle" type="range" min="-170" max="170" value="30">
+
+        <label>Longitud (m): <span id="lengthVal">1.0</span> m</label>
+        <input id="length" type="range" min="0.2" max="4" step="0.01" value="1.0">
+
+        <label>Masa (kg): <span id="massVal">1.0</span> kg</label>
+        <input id="mass" type="range" min="0.1" max="10" step="0.1" value="1.0">
+
+        <label>Gravedad (m/s²): <span id="gVal">9.81</span></label>
+        <input id="g" type="range" min="0" max="20" step="0.01" value="9.81">
+
+        <label>Fricción (γ): <span id="dampVal">0.00</span></label>
+        <input id="damp" type="range" min="0" max="2" step="0.01" value="0.00">
+
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <button id="startBtn">Iniciar</button>
+          <button id="pauseBtn">Pausar</button>
+          <button id="resetBtn">Reiniciar</button>
+          <button id="measureBtn">Medir</button>
+        </div>
+
+        <div style="margin-top:8px">
+          <label><input id="autoScale" type="checkbox" checked disabled> Auto-ajustar ejes (siempre activado)</label>
+        </div>
+      </div>
+
+      <div class="chart-stack" style="margin-top:12px">
+        <div class="chart-wrap panel"><canvas id="chartPos"></canvas></div>
+        <div class="chart-wrap panel"><canvas id="chartVel"></canvas></div>
+        <div class="chart-wrap panel"><canvas id="chartAcc"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+// Parámetros y estado
+let L = parseFloat(document.getElementById('length').value);
+let m = parseFloat(document.getElementById('mass').value);
+let g = parseFloat(document.getElementById('g').value);
+let gamma = parseFloat(document.getElementById('damp').value);
+let theta = parseFloat(document.getElementById('angle').value) * Math.PI/180; // rad
+let omega = 0; // dtheta/dt
+let running = false;
+let lastT = null;
+let energyInit = null; // store initial total energy
+
+// DOM referencias
+const simCanvas = document.getElementById('simCanvas');
+const ctx = simCanvas.getContext('2d');
+const angleVal = document.getElementById('angleVal');
+const lengthVal = document.getElementById('lengthVal');
+const massVal = document.getElementById('massVal');
+const gVal = document.getElementById('gVal');
+const dampVal = document.getElementById('dampVal');
+const thetaDeg = document.getElementById('thetaDeg');
+const omegaVal = document.getElementById('omegaVal');
+const EpotVal = document.getElementById('EpotVal');
+const EkinVal = document.getElementById('EkinVal');
+const EtotalVal = document.getElementById('EtotalVal');
+const EdissVal = document.getElementById('EdissVal');
+const EdissBarVal = document.getElementById('EdissBarVal');
+const dissBar = document.getElementById('dissBar');
+const potBar = document.getElementById('potBar');
+const kinBar = document.getElementById('kinBar');
+const periodVal = document.getElementById('periodVal');
+const clockEl = document.getElementById('clock');
+const measureBtn = document.getElementById('measureBtn');
+const measureTableBody = document.querySelector('#measureTable tbody');
+
+// helper to typeset math after DOM changes
+function typesetMath(){ if(window.MathJax && window.MathJax.typesetPromise) return window.MathJax.typesetPromise(); return Promise.resolve(); }
+
+// dynamic canvas sizing: will be set on resize
+let pxPerM = 180;
+function resizeCanvas(){
+  const simCont = document.getElementById('simulationContainer') || document.getElementById('simPanel');
+  const padding = 24;
+  const cssWidth = Math.max(320, ((simCont? simCont.clientWidth : window.innerWidth) - padding));
+  // fixed css height for canvas so it doesn't stretch with window
+  const cssHeight = 360;
+  // handle devicePixelRatio for crisp canvas and avoid CSS stretching
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  simCanvas.style.width = cssWidth + 'px';
+  simCanvas.style.height = cssHeight + 'px';
+  simCanvas.width = Math.round(cssWidth * dpr);
+  simCanvas.height = Math.round(cssHeight * dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  // compute px per meter using CSS pixels
+  const effectiveL = Math.max(0.2, L);
+  pxPerM = Math.max(60, Math.min(300, (cssWidth * 0.45) / effectiveL));
+}
+window.addEventListener('resize', ()=>{ resizeCanvas(); draw(); typesetMath(); });
+window.addEventListener('load', ()=>{ resizeCanvas(); draw(); typesetMath(); });
+resizeCanvas();
+
+// trajectory trace
+const trace = [];
+const maxTrace = 600;
+
+// Controls
+document.getElementById('angle').addEventListener('input', (e)=>{angleVal.textContent=e.target.value; if(!running){theta = parseFloat(e.target.value)*Math.PI/180; clearPlots(); updateUI(); typesetMath();}});
+document.getElementById('length').addEventListener('input', (e)=>{lengthVal.textContent=e.target.value; L=parseFloat(e.target.value); resizeCanvas(); if(!running){clearPlots(); updateUI(); typesetMath();}});
+document.getElementById('mass').addEventListener('input', (e)=>{massVal.textContent=e.target.value; m=parseFloat(e.target.value); if(!running){clearPlots(); updateUI();}});
+document.getElementById('g').addEventListener('input', (e)=>{gVal.textContent=e.target.value; g=parseFloat(e.target.value); updateUI(); typesetMath();});
+document.getElementById('damp').addEventListener('input',(e)=>{dampVal.textContent=e.target.value; gamma=parseFloat(e.target.value); updateUI();});
+
+measureBtn.addEventListener('click', ()=>{
+  const en = energies(theta, omega);
+  const ed = (energyInit==null)?0:(energyInit - en.E);
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${tSim.toFixed(3)}</td><td>${theta.toFixed(5)}</td><td>${omega.toFixed(5)}</td><td>${(periodVal.textContent==='—'?'—':parseFloat(periodVal.textContent).toFixed(5))}</td><td>${en.E.toFixed(5)}</td><td>${ed.toFixed(5)}</td>`;
+  measureTableBody.appendChild(tr);
+});
+
+document.getElementById('startBtn').addEventListener('click', ()=>{if(!running){running=true; lastT=null; if(energyInit==null){energyInit = energies(theta,omega).E;} requestAnimationFrame(loop);}});
+document.getElementById('pauseBtn').addEventListener('click', ()=>{running=false; lastT=null;});
+document.getElementById('resetBtn').addEventListener('click', ()=>{running=false; omega=0; theta=parseFloat(document.getElementById('angle').value)*Math.PI/180; clearPlots(); trace.length=0; energyInit = energies(theta,omega).E; EdissVal.textContent='0'; periodVal.textContent='—'; measureTableBody.innerHTML=''; draw(); updateUI(); typesetMath();});
+
+// Physics: theta'' = -(g/L) sin(theta) - gamma*omega
+function accel(thet, om){return - (g / L) * Math.sin(thet) - gamma * om;} // angular acceleration (gamma is damping coeff)
+
+// RK4 integrator step for angle and omega
+function rk4Step(theta, omega, dt){
+  const f = (th, om) => [om, accel(th, om)];
+  const k1 = f(theta, omega);
+  const k2 = f(theta + 0.5*dt*k1[0], omega + 0.5*dt*k1[1]);
+  const k3 = f(theta + 0.5*dt*k2[0], omega + 0.5*dt*k2[1]);
+  const k4 = f(theta + dt*k3[0], omega + dt*k3[1]);
+  const thetaNext = theta + (dt/6)*(k1[0] + 2*k2[0] + 2*k3[0] + k4[0]);
+  const omegaNext = omega + (dt/6)*(k1[1] + 2*k2[1] + 2*k3[1] + k4[1]);
+  return [thetaNext, omegaNext];
+}
+
+// Drawing pendulum, forces and trace
+function draw(){
+  // clear and compute layout in CSS pixels
+  ctx.clearRect(0,0,simCanvas.width,simCanvas.height);
+  const rect = simCanvas.getBoundingClientRect();
+  const cssW = rect.width;
+  const cssH = rect.height;
+  const cx = cssW / 2;
+  const cy = Math.max(60, Math.round(cssH * 0.15));
+
+  // pivot
+  ctx.fillStyle='#222';
+  ctx.beginPath(); ctx.arc(cx,cy,6,0,Math.PI*2); ctx.fill();
+
+  // bob position (CSS pixels)
+  const px = cx + L * pxPerM * Math.sin(theta);
+  const py = cy + L * pxPerM * Math.cos(theta);
+
+  // rod
+  ctx.strokeStyle='#333'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(px,py); ctx.stroke();
+
+  // trace (trajectory)
+  if(trace.length>0){
+    ctx.beginPath();
+    for(let i=0;i<trace.length;i++){
+      const p = trace[i];
+      if(i===0) ctx.moveTo(p.x,p.y); else ctx.lineTo(p.x,p.y);
+    }
+    ctx.strokeStyle='rgba(0,0,0,0.18)'; ctx.lineWidth=2; ctx.stroke();
+  }
+
+  // shadows to show x and y periodic components
+  // horizontal shadow (x-component) along bottom
+  const shadowXRadius = Math.max(18, Math.round(pxPerM*0.2));
+  const shadowXY = cssH - 26;
+  ctx.fillStyle='rgba(0,0,0,0.12)';
+  ctx.beginPath(); ctx.ellipse(cx + (px-cx), shadowXY, shadowXRadius, Math.max(6, Math.round(pxPerM*0.05)), 0, 0, Math.PI*2); ctx.fill();
+  // vertical shadow (y-component) as circle at right side
+  ctx.beginPath(); ctx.fillStyle='rgba(0,0,0,0.10)'; ctx.arc(cssW-34, py, Math.max(6, Math.round(pxPerM*0.06)), 0, Math.PI*2); ctx.fill();
+
+  // bob circle (uniform radius to avoid stretching)
+  const bobR = Math.max(10, Math.round(pxPerM*0.1));
+  ctx.fillStyle='#c0392b'; ctx.beginPath(); ctx.arc(px,py,bobR,0,Math.PI*2); ctx.fill();
+
+  // small pivot shadow
+  ctx.fillStyle='rgba(0,0,0,0.06)'; ctx.beginPath(); ctx.ellipse(cx+10, cssH-28, Math.max(30, Math.round(pxPerM*0.2)), Math.max(6, Math.round(pxPerM*0.05)), 0, 0, Math.PI*2); ctx.fill();
+
+  // Forces: gravity (Fg), tangential component (Ft) and tension (T)
+  const dx = px - cx, dy = py - cy;
+  const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+  const urx = dx / dist, ury = dy / dist; // radial unit
+  const utx = -ury, uty = urx; // tangential unit
+  const Fg = m * g;
+  // Tension approximation: centripetal + radial weight
+  const T = m * (L * omega * omega) + m * g * Math.cos(theta);
+  const Ft = - m * g * Math.sin(theta);
+  const fscale = Math.max(4, Math.round(pxPerM * 0.035));
+
+  // Draw force arrows with components
+  drawArrow(px,py, px, py + Fg * fscale, Math.max(6, Math.round(pxPerM*0.04)), 'rgba(160,20,20,0.9)'); // gravity
+  // tangential
+  drawArrow(px,py, px + utx * Ft * fscale, py + uty * Ft * fscale, Math.max(5, Math.round(pxPerM*0.035)), 'rgba(20,120,20,0.95)');
+  // tension (towards pivot)
+  drawArrow(px,py, px - urx * T * fscale, py - ury * T * fscale, Math.max(5, Math.round(pxPerM*0.035)), 'rgba(0,120,200,0.95)');
+
+  // Draw components of gravity: gx (horizontal) and gy (vertical) (for educational clarity)
+  const gx = Fg * Math.sin(theta); // horizontal component (along -x direction when theta>0)
+  const gy = Fg * Math.cos(theta); // radial component towards pivot
+  // draw small component vectors at bob but scaled smaller
+  const compScale = Math.max(3, Math.round(pxPerM * 0.02));
+  // gx arrow (horizontal)
+  drawArrow(px,py, px + Math.sign(Math.sin(theta)) * Math.abs(gx) * compScale, py, 4, 'rgba(120,40,40,0.9)');
+  // gy arrow (vertical)
+  drawArrow(px,py, px, py + Math.sign(Math.cos(theta)) * Math.abs(gy) * compScale, 4, 'rgba(120,40,40,0.8)');
+
+  // Labels for vectors
+  ctx.fillStyle='#111'; ctx.font=Math.max(12, Math.round(pxPerM*0.07))+'px sans-serif';
+  // label tension
+  const tx = px - urx * T * fscale, ty = py - ury * T * fscale;
+  ctx.fillText('T', tx + 6, ty - 6);
+  // label gravity
+  ctx.fillText('mg', px + 6, py + Math.max(16, Math.round(pxPerM*0.08)));
+  // label tangential
+  ctx.fillText('F_t', px + utx * Ft * fscale + 6, py + uty * Ft * fscale - 6);
+
+  // label angle near bob
+  ctx.fillText('θ = ' + (theta*180/Math.PI).toFixed(1) + '°', px + Math.max(16, Math.round(pxPerM*0.12)), py - Math.max(14, Math.round(pxPerM*0.08)));
+}
+
+// helper to draw arrows (reusable)
+function drawArrow(x1,y1,x2,y2,headSize=6, color='rgba(0,0,0,0.8)'){
+  ctx.save();
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  const ang = Math.atan2(y2-y1, x2-x1);
+  ctx.beginPath(); ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - headSize*Math.cos(ang - Math.PI/6), y2 - headSize*Math.sin(ang - Math.PI/6));
+  ctx.lineTo(x2 - headSize*Math.cos(ang + Math.PI/6), y2 - headSize*Math.sin(ang + Math.PI/6));
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+// Energies
+function energies(theta, omega){
+  const y = -L * Math.cos(theta);
+  const U = m * g * (y + L);
+  const v = Math.abs(omega) * L;
+  const K = 0.5 * m * v * v;
+  return {U:U, K:K, E:U+K};
+}
+
+// Charts
+const timeWindow = 20; // s
+const maxPoints = 2000;
+function createChart(canvas, label, yRange){
+  return new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: {datasets:[{label: label, data: [], fill:false, tension:0.2}]},
+    options: {
+      animation:false, responsive:false, maintainAspectRatio:false, parsing:false, normalized:true,
+      scales:{x:{type:'linear', title:{display:true,text:'t (s)'}, min:0, max:timeWindow}, y:{title:{display:true,text:label}, beginAtZero:false, min:yRange[0], max:yRange[1]}},
+      plugins:{legend:{display:false}}
+    }
+  });
+}
+const chartPos = createChart(document.getElementById('chartPos'),'Posición angular (rad)',[-3.5,3.5]);
+const chartVel = createChart(document.getElementById('chartVel'),'ω (rad/s)',[-10,10]);
+const chartAcc = createChart(document.getElementById('chartAcc'),'α (rad/s²)',[-30,30]);
+let tSim = 0; let lastChartUpdate = 0; const chartThrottle = 40;
+
+// Period estimation
+let lastOmegaSign = Math.sign(omega); const peakTimes = [];
+function estimatePeriod(t, theta, omega){
+  const sign = Math.sign(omega);
+  if(lastOmegaSign > 0 && sign <= 0){ peakTimes.push(t); if(peakTimes.length>8) peakTimes.shift(); if(peakTimes.length>=2){ let sum=0; for(let i=1;i<peakTimes.length;i++) sum += (peakTimes[i]-peakTimes[i-1]); const avg = sum / (peakTimes.length-1); periodVal.textContent = avg.toFixed(3); } }
+  lastOmegaSign = sign;
+}
+
+function pushData(t, thetaVal, omegaValCur, alpha){
+  [[chartPos,thetaVal],[chartVel,omegaValCur],[chartAcc,alpha]].forEach(pair=>{const chart=pair[0], val=pair[1]; chart.data.datasets[0].data.push({x:t,y:val}); if(chart.data.datasets[0].data.length>maxPoints) chart.data.datasets[0].data.shift();});
+  const now = performance.now(); if(now - lastChartUpdate < chartThrottle) return; lastChartUpdate = now;
+  [chartPos,chartVel,chartAcc].forEach(chart=>{ chart.options.scales.x.min = Math.max(0, t - timeWindow); chart.options.scales.x.max = t; // autoscale Y from visible
+    const visible = chart.data.datasets[0].data.filter(p=>p.x>=chart.options.scales.x.min && p.x<=chart.options.scales.x.max).map(p=>p.y);
+    if(visible.length>0){ const ymin = Math.min(...visible), ymax = Math.max(...visible); const range = Math.max(1e-6, ymax - ymin); const pad = range*0.12; chart.options.scales.y.min = ymin - pad; chart.options.scales.y.max = ymax + pad; } else { chart.options.scales.y.min = -1; chart.options.scales.y.max = 1; }
+    chart.update('none');
+  });
+}
+
+function clearPlots(){ [chartPos,chartVel,chartAcc].forEach(c=>{c.data.datasets[0].data=[]; c.options.scales.x.min=0; c.options.scales.x.max=timeWindow; c.options.scales.y.min=-1; c.options.scales.y.max=1; c.update('none');}); tSim=0; peakTimes.length=0; periodVal.textContent='—'; }
+
+// update UI
+function updateUI(){
+  thetaDeg.textContent=(theta*180/Math.PI).toFixed(2);
+  omegaVal.textContent=omega.toFixed(3);
+  const en=energies(theta,omega);
+  EpotVal.textContent=en.U.toFixed(3);
+  EkinVal.textContent=en.K.toFixed(3);
+  EtotalVal.textContent=en.E.toFixed(3);
+  // ensure energyInit is defined
+  if(energyInit==null) energyInit = energies(theta,omega).E;
+  const ed=(energyInit==null)?0:(energyInit-en.E);
+  EdissVal.textContent=ed.toFixed(5);
+  clockEl.textContent=tSim.toFixed(3);
+  // normalize for bars (relative to initial energy)
+  const denom = Math.max(1e-9, energyInit);
+  const U_norm = Math.max(0, Math.min(100, (en.U/denom)*100));
+  const K_norm = Math.max(0, Math.min(100, (en.K/denom)*100));
+  const D_norm = Math.max(0, Math.min(100, ((energyInit - en.E)/denom)*100));
+  potBar.style.height = U_norm + '%';
+  kinBar.style.height = K_norm + '%';
+  dissBar.style.height = D_norm + '%';
+  EdissBarVal.textContent = (energyInit - en.E).toFixed(3);
+}
+
+// main loop
+function loop(timestamp){ if(!running) return; if(lastT==null) lastT=timestamp; let dt=(timestamp-lastT)/1000; if(dt>0.05) dt=0.05; lastT=timestamp; const steps=Math.max(1, Math.ceil(dt/0.005)); const h=dt/steps; for(let i=0;i<steps;i++){ const res=rk4Step(theta,omega,h); theta=res[0]; omega=res[1]; } const alpha=accel(theta,omega); tSim+=dt; const rect=simCanvas.getBoundingClientRect(); const cssW=rect.width, cssH=rect.height; const cx=cssW/2, cy=Math.max(60, Math.round(cssH*0.15)); const px=cx+L*pxPerM*Math.sin(theta), py=cy+L*pxPerM*Math.cos(theta); trace.push({x:px,y:py}); if(trace.length>maxTrace) trace.shift(); if(energyInit==null) energyInit=energies(theta,omega).E; estimatePeriod(tSim,theta,omega); pushData(tSim,theta,omega,alpha); draw(); updateUI(); requestAnimationFrame(loop); }
+
+// initial draw
+energyInit = energies(theta,omega).E; // set reference energy so bars show immediately
+clearPlots(); draw(); updateUI(); typesetMath();
+
+// typeset math when equations panel resizes (keeps LaTeX rendered on zoom/resize)
+const eqObs = new ResizeObserver(()=>{ typesetMath(); });
+eqObs.observe(document.getElementById('eqPanelTop'));
+
+// wire collapse button for equations panel
+const toggleEqBtn = document.getElementById('toggleEqBtn');
+const eqPanelTop = document.getElementById('eqPanelTop');
+let eqCollapsed = false;
+toggleEqBtn.addEventListener('click', ()=>{
+  eqCollapsed = !eqCollapsed;
+  if(eqCollapsed){ eqPanelTop.classList.add('collapsed'); toggleEqBtn.textContent='Expandir'; }
+  else { eqPanelTop.classList.remove('collapsed'); toggleEqBtn.textContent='Contraer'; }
+  typesetMath();
+});
+
+// re-typeset when measurements panel changes (e.g., new rows)
+const measObs = new MutationObserver(()=>{ typesetMath(); });
+measObs.observe(document.getElementById('measPanelBelow'), {childList:true, subtree:true});
+
+// ensure angle change clears plots on change event
+document.getElementById('angle').addEventListener('change',(e)=>{theta=parseFloat(e.target.value)*Math.PI/180; if(!running) clearPlots();});
+
+</script>
+</body>
+</html>
